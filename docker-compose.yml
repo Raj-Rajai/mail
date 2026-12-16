@@ -1,0 +1,30 @@
+services:
+  mail:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "25:2525"
+      - "587:2587"
+      - "465:2465"
+      - "${WEB_BIND:-0.0.0.0}:8080:8080"
+    volumes:
+      - maildata:/data
+      - ./certs:/certs:ro
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: [https]
+    restart: unless-stopped
+    environment:
+      - WEB_DOMAIN=${WEB_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+
+volumes:
+  maildata:
+  caddydata:

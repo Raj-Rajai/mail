@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mailbox</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="logo">@</span>
+      <div><strong>Mailbox</strong><small id="domains">…</small></div>
+    </div>
+    <nav class="folders">
+      <button class="folder active" data-folder="inbox"><span>Inbox</span><span class="count" id="c-inbox"></span></button>
+      <button class="folder" data-folder="all"><span>All mail</span><span class="count muted" id="c-all"></span></button>
+      <button class="folder" data-folder="spam"><span>Spam</span><span class="count muted" id="c-spam"></span></button>
+    </nav>
+    <div class="label">Addresses</div>
+    <div class="addresses" id="addresses"></div>
+    <div class="foot"><span class="live" id="live">Offline</span><a href="/logout">Sign out</a></div>
+  </aside>
+  <section class="list-pane">
+    <header class="list-head">
+      <input id="search" type="search" placeholder="Search  ( / )" autocomplete="off" spellcheck="false">
+    </header>
+    <div class="list-bar"><span id="list-title">Inbox</span><button class="link" id="empty-spam" hidden>Empty spam</button></div>
+    <ul class="list" id="list"></ul>
+  </section>
+  <main class="reader" id="reader"><div class="placeholder">Select a message</div></main>
+</div>
+<div class="toasts" id="toasts"></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
