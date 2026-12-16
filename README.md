@@ -19,6 +19,41 @@ Send a test OTP mail:
 npm run test:send -- test@example.com 2525
 ```
 
+## Add your own email address
+
+1. Click **Domains** (bottom of the sidebar), add `yourdomain.com`.
+2. Click **+** next to *Addresses*, type a name (`otp`, `signup`, or **Random**), pick the domain, **Create**. The address is copied to your clipboard.
+3. Use that address on any site. Mail arrives live in the inbox, and the OTP shows with a Copy button.
+
+Catch-all on (default): any `anything@yourdomain.com` is accepted, saved addresses are just shortcuts. Catch-all off: only addresses you created are accepted, everything else is rejected.
+
+The domain still needs its mail routed here (MX record or Cloudflare, below), otherwise nothing arrives.
+
+## Deploy on Render
+
+Render only lets HTTP/HTTPS in, so it cannot receive SMTP on port 25. Cloudflare Email Routing (free) receives the mail and forwards it to the app's `/inbound` webhook over HTTPS.
+
+1. Push this folder to a GitHub repo.
+2. Render dashboard → **New** → **Blueprint** → pick the repo. It reads `render.yaml` (Docker, Starter plan, 1 GB disk on `/data`).
+3. Fill `ADMIN_PASSWORD` and `MAIL_DOMAINS` (e.g. `yourdomain.com`) when asked. `SESSION_SECRET` and `INBOUND_SECRET` are generated.
+4. After deploy, open `https://<your-service>.onrender.com`, sign in. Copy `INBOUND_SECRET` from the service's **Environment** tab.
+5. Cloudflare (your domain must use Cloudflare DNS):
+   1. **Workers & Pages** → **Create** → **Worker** → name it `mail-forward` → **Edit code** → paste `cloudflare/email-worker.js` → **Deploy**.
+   2. Worker → **Settings** → **Variables and Secrets**: add `INBOX_URL` = `https://<your-service>.onrender.com/inbound` and secret `INBOUND_SECRET` = the value from Render.
+   3. Domain → **Email** → **Email Routing** → **Enable** (it adds the MX and SPF records for you).
+   4. **Routing rules** → **Catch-all address** → action **Send to a Worker** → `mail-forward` → enable.
+6. Send a mail from Gmail to `test@yourdomain.com`. It shows up in the UI within seconds.
+
+Notes:
+- The free Render plan has no disk (mail is lost on every restart) and sleeps after 15 minutes idle, so the first mail after a sleep can time out. Use Starter for OTPs you rely on.
+- Test the webhook by hand:
+
+  ```bash
+  curl -X POST https://<your-service>.onrender.com/inbound \
+    -H "authorization: Bearer <INBOUND_SECRET>" -H "content-type: message/rfc822" \
+    -H "x-envelope-to: test@yourdomain.com" --data-binary $'Subject: code 123456\r\n\r\nYour code is 123456'
+  ```
+
 ## Deploy (VPS with Docker)
 
 1. Copy `.env.example` to `.env` and set `MAIL_DOMAINS`, `SMTP_HOSTNAME`, `ADMIN_PASSWORD`, `SESSION_SECRET`.
@@ -59,10 +94,12 @@ Check delivery from outside: `nc mail.example.com 25` should show the `220` bann
 
 | Variable | Default | |
 |---|---|---|
-| `MAIL_DOMAINS` | any | comma-separated domains to accept |
+| `MAIL_DOMAINS` | any | domains added on first start, more can be added in the UI |
 | `SPAM_THRESHOLD` | 5 | score at which mail goes to Spam |
 | `RETENTION_DAYS` | 7 | auto-delete older mail, `0` keeps forever |
 | `MAX_SIZE_MB` | 10 | max message size |
+| `INBOUND_SECRET` | none | enables `POST /inbound` webhook |
+| `SMTP_ENABLED` | true | `false` on hosts without SMTP ports (Render) |
 
 Marking a message as spam blocks that sender; "Not spam" allows them.
 

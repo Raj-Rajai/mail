@@ -1,13 +1,14 @@
 const $ = s => document.querySelector(s);
-const state = { folder: 'inbox', search: '', to: '', selected: null, items: [], view: 'html', current: null };
+const state = { folder: 'inbox', search: '', to: '', selected: null, items: [], view: 'html', current: null, domains: [] };
 const titles = { inbox: 'Inbox', all: 'All mail', spam: 'Spam' };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 async function api(url, opts = {}) {
   const res = await fetch(url, opts.body ? { ...opts, headers: { 'content-type': 'application/json' }, body: JSON.stringify(opts.body) } : opts);
   if (res.status === 401) throw location.assign('/login');
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-  return res.json();
+  const data = await res.json();
+  if (!res.ok) { toast(esc(data.error || res.statusText)); throw new Error(data.error); }
+  return data;
 }
 
 function ago(ts) {
@@ -35,14 +36,19 @@ async function copy(text) {
 
 async function loadMeta() {
   const { domains, counts, addresses } = await api('/api/meta');
-  $('#domains').textContent = domains.length ? domains.join(', ') : 'any domain';
+  state.domains = domains;
+  $('#domains').textContent = domains.length ? domains.map(d => d.name).join(', ') : 'any domain';
   $('#c-inbox').textContent = counts.unread || '';
   $('#c-all').textContent = counts.all || '';
   $('#c-spam').textContent = counts.spam || '';
   document.title = counts.unread ? `(${counts.unread}) Mailbox` : 'Mailbox';
-  $('#addresses').innerHTML = addresses.map(a =>
-    `<button class="address${a.address === state.to ? ' active' : ''}" data-to="${esc(a.address)}"><span>${esc(a.address)}</span><span class="count muted">${a.count}</span></button>`
-  ).join('') || '<div class="address muted">None yet</div>';
+  $('#addresses').innerHTML = addresses.map(a => `
+    <div class="address${a.address === state.to ? ' active' : ''}">
+      <button data-to="${esc(a.address)}" title="${esc(a.address)}">${esc(a.address)}</button>
+      <span class="count muted">${a.count || ''}</span>
+      ${a.saved ? `<button class="x" data-remove-mailbox="${esc(a.address)}" title="Remove address" aria-label="Remove address">×</button>` : ''}
+    </div>`).join('') || '<div class="address muted">None yet</div>';
+  renderDomains();
 }
 
 async function loadList(fresh) {
@@ -56,7 +62,7 @@ async function loadList(fresh) {
       <div class="row-top"><span class="subject">${esc(m.subject || '(no subject)')}</span>${state.folder === 'all' && m.spam ? '<span class="tag">Spam</span>' : ''}</div>
       <div class="row-bottom"><span class="preview">${esc(m.preview)}</span>${m.otp ? `<button class="chip" data-copy="${esc(m.otp)}" title="Copy code">${esc(m.otp)}</button>` : ''}</div>
       <div class="to">to ${esc(m.rcpt.split(' ').join(', '))}</div>
-    </li>`).join('') || `<li class="empty">No mail here yet.<br>Send something to <code>anything@${esc($('#domains').textContent.split(',')[0])}</code></li>`;
+    </li>`).join('') || `<li class="empty">No mail here yet.<br>Send something to <code>${esc(state.to || `anything@${state.domains[0]?.name || 'yourdomain.com'}`)}</code></li>`;
 }
 
 async function open(id) {
@@ -106,6 +112,24 @@ function renderReader() {
   } else body.innerHTML = `<pre>${esc(m.text)}</pre>`;
 }
 
+function renderDomains() {
+  $('#domain-list').innerHTML = state.domains.map(d => `
+    <li><span>${esc(d.name)}</span>
+      <label><input type="checkbox" data-catch-all="${esc(d.name)}" ${d.catch_all ? 'checked' : ''}> Catch-all</label>
+      <button type="button" data-remove-domain="${esc(d.name)}">Remove</button>
+    </li>`).join('') || '<li class="empty">No domains yet. Mail for any domain is accepted.</li>';
+  const select = $('#form-address select');
+  const current = select.value;
+  select.innerHTML = state.domains.map(d => `<option${d.name === current ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
+  $('#address-hint').textContent = state.domains.length ? 'Mail sent to this address will show up in your inbox.' : 'Add a domain first under Domains.';
+}
+
+function openDialog(name) {
+  const dialog = $(`#dlg-${name}`);
+  dialog.showModal();
+  dialog.querySelector('input:not([type=checkbox])').focus();
+}
+
 function closeReader() {
   $('#app').classList.remove('reading');
 }
@@ -153,9 +177,21 @@ function connect() {
   });
 }
 
-document.addEventListener('click', e => {
-  const t = e.target.closest('[data-copy],[data-folder],[data-to],[data-action],[data-view],.row,#empty-spam');
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-copy],[data-folder],[data-to],[data-action],[data-view],[data-open],[data-close],[data-random],[data-remove-mailbox],[data-remove-domain],.row,#empty-spam');
   if (!t) return;
+  if (t.dataset.open) return openDialog(t.dataset.open);
+  if (t.hasAttribute('data-close')) return t.closest('dialog').close();
+  if (t.hasAttribute('data-random')) return void ($('#form-address [name=local]').value = `otp-${Math.random().toString(36).slice(2, 8)}`);
+  if (t.dataset.removeMailbox) {
+    await api(`/api/mailboxes/${encodeURIComponent(t.dataset.removeMailbox)}`, { method: 'DELETE' });
+    return loadMeta();
+  }
+  if (t.dataset.removeDomain) {
+    if (!confirm(`Stop receiving mail for ${t.dataset.removeDomain}? Existing mail is kept.`)) return;
+    await api(`/api/domains/${encodeURIComponent(t.dataset.removeDomain)}`, { method: 'DELETE' });
+    return loadMeta();
+  }
   if (t.dataset.copy) return e.stopPropagation(), copy(t.dataset.copy);
   if (t.dataset.folder) {
     state.folder = t.dataset.folder;
@@ -169,6 +205,32 @@ document.addEventListener('click', e => {
   open(Number(t.dataset.id));
 });
 
+document.addEventListener('change', async e => {
+  if (!e.target.dataset.catchAll) return;
+  await api(`/api/domains/${encodeURIComponent(e.target.dataset.catchAll)}`, { method: 'PATCH', body: { catch_all: e.target.checked } });
+  loadMeta();
+});
+
+$('#form-address').addEventListener('submit', async e => {
+  e.preventDefault();
+  const form = e.target;
+  const { address } = await api('/api/mailboxes', { method: 'POST', body: { address: `${form.local.value.trim()}@${form.domain.value}` } });
+  form.closest('dialog').close();
+  form.local.value = '';
+  state.to = address;
+  await refresh();
+  copy(address);
+});
+
+$('#form-domain').addEventListener('submit', async e => {
+  e.preventDefault();
+  const input = e.target.querySelector('[name=name]');
+  const { name } = await api('/api/domains', { method: 'POST', body: { name: input.value } });
+  input.value = '';
+  toast(`Added ${esc(name)}`);
+  loadMeta();
+});
+
 let timer;
 $('#search').addEventListener('input', e => {
   clearTimeout(timer);
@@ -176,7 +238,7 @@ $('#search').addEventListener('input', e => {
 });
 
 document.addEventListener('keydown', e => {
-  if (e.target.matches('input')) return e.key === 'Escape' && e.target.blur();
+  if (e.target.matches('input, select') || $('dialog[open]')) return e.target.matches('#search') && e.key === 'Escape' && e.target.blur();
   if (e.key === '/') { e.preventDefault(); $('#search').focus(); }
   if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); move(1); }
   if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); move(-1); }

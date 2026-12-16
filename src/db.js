@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_spam ON messages (spam, id);
 CREATE TABLE IF NOT EXISTS sender_rules (address TEXT PRIMARY KEY, verdict TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS domains (name TEXT PRIMARY KEY, catch_all INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mailboxes (address TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
 `);
 
 const cache = new Map();
@@ -58,9 +60,23 @@ export const counts = () => q('SELECT COUNT(*) AS "all", COALESCE(SUM(spam = 0 A
 export const rule = address => q('SELECT verdict FROM sender_rules WHERE address = ?').get(address)?.verdict;
 export const setRule = (address, verdict) => q('INSERT INTO sender_rules (address, verdict) VALUES (?, ?) ON CONFLICT (address) DO UPDATE SET verdict = excluded.verdict').run(address, verdict);
 
+export const domains = () => q('SELECT name, catch_all FROM domains ORDER BY name').all();
+export const domain = name => q('SELECT name, catch_all FROM domains WHERE name = ?').get(name);
+export const domainCount = () => q('SELECT COUNT(*) AS n FROM domains').get().n;
+export const addDomain = name => q('INSERT OR IGNORE INTO domains (name, created_at) VALUES (?, ?)').run(name, Date.now());
+export const setCatchAll = (name, on) => q('UPDATE domains SET catch_all = ? WHERE name = ?').run(on ? 1 : 0, name).changes;
+export const removeDomain = name => (q('DELETE FROM mailboxes WHERE address LIKE ?').run(`%@${name}`), q('DELETE FROM domains WHERE name = ?').run(name).changes);
+export const mailboxes = () => q('SELECT address FROM mailboxes ORDER BY address').all().map(r => r.address);
+export const hasMailbox = address => Boolean(q('SELECT 1 FROM mailboxes WHERE address = ?').get(address));
+export const addMailbox = address => q('INSERT OR IGNORE INTO mailboxes (address, created_at) VALUES (?, ?)').run(address, Date.now());
+export const removeMailbox = address => q('DELETE FROM mailboxes WHERE address = ?').run(address).changes;
+
 export function addresses() {
-  const tally = {};
+  const saved = new Set(mailboxes());
+  const tally = Object.fromEntries([...saved].map(a => [a, 0]));
   for (const { rcpt } of q('SELECT rcpt FROM messages WHERE spam = 0 ORDER BY id DESC LIMIT 5000').all())
     for (const a of rcpt.split(' ')) tally[a] = (tally[a] || 0) + 1;
-  return Object.entries(tally).sort((a, b) => b[1] - a[1]).slice(0, 50).map(([address, count]) => ({ address, count }));
+  return Object.entries(tally).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 100).map(([address, count]) => ({ address, count, saved: saved.has(address) }));
 }
+
+cfg.domains.forEach(addDomain);

@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: otp-mailbox
+    runtime: docker
+    plan: starter
+    healthCheckPath: /login
+    disk:
+      name: mail-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: MAIL_DOMAINS
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: INBOUND_SECRET
+        generateValue: true
+      - key: SMTP_ENABLED
+        value: "false"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"

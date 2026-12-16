@@ -19,9 +19,9 @@
       <button class="folder" data-folder="all"><span>All mail</span><span class="count muted" id="c-all"></span></button>
       <button class="folder" data-folder="spam"><span>Spam</span><span class="count muted" id="c-spam"></span></button>
     </nav>
-    <div class="label">Addresses</div>
+    <div class="label">Addresses <button class="icon" data-open="address" title="New address" aria-label="New address">+</button></div>
     <div class="addresses" id="addresses"></div>
-    <div class="foot"><span class="live" id="live">Offline</span><a href="/logout">Sign out</a></div>
+    <div class="foot"><span class="live" id="live">Offline</span><button data-open="domains">Domains</button><a href="/logout">Sign out</a></div>
   </aside>
   <section class="list-pane">
     <header class="list-head">
@@ -32,6 +32,35 @@
   </section>
   <main class="reader" id="reader"><div class="placeholder">Select a message</div></main>
 </div>
+<dialog id="dlg-address">
+  <form id="form-address">
+    <h2>New address</h2>
+    <div class="field">
+      <input name="local" placeholder="otp" autocomplete="off" spellcheck="false" required>
+      <span>@</span>
+      <select name="domain" required></select>
+    </div>
+    <p class="hint" id="address-hint"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn" data-random>Random</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button class="btn primary">Create</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="dlg-domains">
+  <form id="form-domain">
+    <h2>Domains</h2>
+    <ul class="domain-list" id="domain-list"></ul>
+    <div class="field">
+      <input name="name" placeholder="yourdomain.com" autocomplete="off" spellcheck="false" required>
+      <button class="btn primary">Add</button>
+    </div>
+    <p class="hint">After adding, route the domain's mail here: an MX record to this server, or Cloudflare Email Routing to the /inbound webhook. Catch-all on means any address works; off means only addresses you create.</p>
+    <div class="dialog-actions"><span class="spacer"></span><button type="button" class="btn" data-close>Done</button></div>
+  </form>
+</dialog>
 <div class="toasts" id="toasts"></div>
 <script type="module" src="/app.js"></script>
 </body>
